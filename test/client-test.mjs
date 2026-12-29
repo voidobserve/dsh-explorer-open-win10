@@ -25,11 +25,19 @@ async function run(label, {
   openThrows = false,
   failLookup = false,
   conversationMissing = false,
+  bindingOpenState = 'open',
+  bindingWorkingDirectory = 'E:\\demo',
 } = {}) {
   const calls = []
   const cleanups = []
   let currentSessions = sessionsSnapshot
-  const binding = { fake: 'binding' }
+  const binding = {
+    fake: 'binding',
+    session: {
+      getSnapshot: () => ({ openState: bindingOpenState }),
+      workingDirectory: () => bindingWorkingDirectory,
+    },
+  }
 
   const ctx = {
     workspaces: {
@@ -131,7 +139,7 @@ console.log('--- 空闲时不该有动作 ---')
 const b = await run('idle', { payload: { status: 'idle', requests: [] } })
 ok(b.calls.filter((c) => c[0] !== 'fetch').length === 0, '空闲时只轮询不动作')
 
-console.log('--- startSession 失败 → 退回 openWorkspace ---')
+console.log('--- startSession 同步抛错 → 退回 openWorkspace ---')
 const c = await run('fail-start', {
   payload: { status: 'open', requests: [{ folder: 'E:\\demo2', token: 't', at: 1 }] },
   failStart: true,
@@ -212,10 +220,11 @@ console.log('--- 续接最近的非空会话 ---')
       's-blank': { updatedAt: 400, blank: true, origin: 'user', cwd: 'E:\\demo' },
       's-archived': { updatedAt: 500, blank: false, origin: 'user', cwd: 'E:\\demo' },
       's-subagent': { updatedAt: 600, blank: false, origin: 'subagent', cwd: 'E:\\demo' },
+      's-side': { updatedAt: 700, blank: false, origin: 'side', cwd: 'E:\\demo' },
     },
   }
   const workspacesSnapshot = {
-    items: [{ workspaceId: 'ws-1', sessionIds: ['s-old', 's-new', 's-blank', 's-archived', 's-subagent'] }],
+    items: [{ workspaceId: 'ws-1', sessionIds: ['s-old', 's-new', 's-blank', 's-archived', 's-subagent', 's-side'] }],
     archivedSessionIds: ['s-archived'],
   }
   const j = await run('resume', {
@@ -223,7 +232,7 @@ console.log('--- 续接最近的非空会话 ---')
     sessionsSnapshot,
     workspacesSnapshot,
   })
-  ok(j.calls.some((x) => x[0] === 'uiWorkspace.openSession' && x[1] === 's-new'), '打开最近的非空会话（跳过空白/归档/子代理）')
+  ok(j.calls.some((x) => x[0] === 'uiWorkspace.openSession' && x[1] === 's-new'), '打开最近的非空会话（跳过空白/归档/子代理/side）')
   ok(findStart(j.calls) === undefined, '续接成功时不再新建会话')
   ok(!j.calls.some((x) => x[0] === 'sessions.refresh'), '快照已就绪时不刷新 sessions')
 }
@@ -232,7 +241,15 @@ console.log('--- 续接会话 + 文件引用 → 追加草稿 ---')
 {
   const sessionsSnapshot = {
     phase: 'ready',
-    byId: { 's-new': { updatedAt: 300, blank: false, origin: 'user', cwd: 'E:\\demo\\sub' } },
+    byId: {
+      's-new': {
+        updatedAt: 300,
+        blank: false,
+        origin: 'user',
+        cwd: 'E:\\demo',
+        projectionValues: { workingDirectory: 'E:\\demo\\sub' },
+      },
+    },
   }
   const workspacesSnapshot = {
     items: [{ workspaceId: 'ws-1', sessionIds: ['s-new'] }],
@@ -242,10 +259,11 @@ console.log('--- 续接会话 + 文件引用 → 追加草稿 ---')
     payload: { status: 'open', requests: [{ folder: 'E:\\demo', token: 't', at: 1, files: ['E:\\demo\\sub\\a.txt'] }] },
     sessionsSnapshot,
     workspacesSnapshot,
+    bindingWorkingDirectory: 'E:\\demo\\sub',
   })
   ok(k.calls.some((x) => x[0] === 'uiWorkspace.openSession' && x[1] === 's-new'), '带引用时也续接最近会话')
   const draft = findCall(k.calls, 'conversation.requestDraftInitialization')
-  ok(draft !== undefined && draft[2]?.prompt === '@a.txt ' && draft[2]?.whenDraftExists === 'append', '引用追加到续接会话草稿')
+  ok(draft !== undefined && draft[2]?.prompt === '@a.txt ' && draft[2]?.whenDraftExists === 'append', '引用按当前工作目录计算并追加到续接会话草稿')
   ok(findStart(k.calls) === undefined, '带引用续接时不新建会话')
 }
 
@@ -282,6 +300,26 @@ console.log('--- 续接失败 → 退回新建会话 ---')
   ok(m.calls.some((x) => x[0] === 'uiWorkspace.openSession') && findStart(m.calls)?.[1] === 'ws-1', 'openSession 抛错时改为新建会话')
 }
 
+console.log('--- 续接异步打开失败（openState=error）→ 退回新建会话 ---')
+{
+  const sessionsSnapshot = {
+    phase: 'ready',
+    byId: { 's-new': { updatedAt: 300, blank: false, origin: 'user', cwd: 'E:\\demo' } },
+  }
+  const workspacesSnapshot = { items: [{ workspaceId: 'ws-1', sessionIds: ['s-new'] }], archivedSessionIds: [] }
+  const asyncFailed = await run('open-state-error', {
+    payload: { status: 'open', requests: [{ folder: 'E:\\demo', token: 't', at: 1 }] },
+    sessionsSnapshot,
+    workspacesSnapshot,
+    bindingOpenState: 'error',
+  })
+  ok(
+    asyncFailed.calls.some((x) => x[0] === 'uiWorkspace.openSession')
+      && findStart(asyncFailed.calls)?.[1] === 'ws-1',
+    '会话异步打开失败时回退到新建会话',
+  )
+}
+
 console.log('--- 快照读取失败 → 退回新建会话 ---')
 {
   const n = await run('lookup-fails', {
@@ -303,6 +341,73 @@ console.log('--- 只有空白会话 → 新建会话 ---')
     workspacesSnapshot: { items: [{ workspaceId: 'ws-1', sessionIds: ['s-blank'] }], archivedSessionIds: [] },
   })
   ok(findStart(o.calls)?.[1] === 'ws-1', '只有空白会话时不续接，走新建/复用空白流程')
+}
+
+console.log('--- 窗口重新聚焦 → 立即轮询 ---')
+{
+  let focusHandler = null
+  let mod
+  const calls = []
+  const cleanups = []
+  const payloads = [
+    { status: 'idle', requests: [] },
+    { status: 'open', requests: [{ folder: 'E:\\wake', token: 't', at: 1 }] },
+  ]
+  let fetchCount = 0
+  const ctx = {
+    workspaces: {
+      async create(input) { return { workspaceId: 'ws-wake', path: input.path, title: 'w' } },
+      list: { getSnapshot: () => ({ items: [{ workspaceId: 'ws-wake', sessionIds: [] }], archivedSessionIds: [] }) },
+    },
+    sessions: { list: { getSnapshot: () => ({ phase: 'ready', byId: {} }) } },
+    uiWorkspace: {
+      openSession() {},
+      startSession() { calls.push('startSession') },
+      async openWorkspace() {},
+    },
+    get() { return undefined },
+    effect(fn) {
+      const cleanup = fn()
+      if (typeof cleanup === 'function') cleanups.push(cleanup)
+      return cleanup
+    },
+  }
+  const origFetch = globalThis.fetch
+  const origDocument = globalThis.document
+  globalThis.window = {
+    __ModuleLoader__: {
+      load({ factory }) { mod = factory(() => {}) },
+    },
+    addEventListener(type, handler) { if (type === 'focus') focusHandler = handler },
+    removeEventListener() {},
+  }
+  globalThis.document = {
+    visibilityState: 'visible',
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  globalThis.fetch = async () => {
+    const payload = payloads[Math.min(fetchCount, payloads.length - 1)]
+    fetchCount += 1
+    return { ok: true, json: async () => payload }
+  }
+  try {
+    await import(`data:text/javascript,${encodeURIComponent(source)}#wake-${Math.random()}`)
+    mod.apply(ctx)
+    await sleep(80)
+    const before = calls.filter((name) => name === 'startSession').length
+    if (typeof focusHandler !== 'function') throw new Error('focus listener was not registered')
+    focusHandler()
+    await sleep(80)
+    const after = calls.filter((name) => name === 'startSession').length
+    ok(before === 0 && after === 1, '窗口聚焦时立即领取并处理请求')
+  } finally {
+    for (const cleanup of cleanups.reverse()) {
+      try { cleanup() } catch { /* ignore */ }
+    }
+    globalThis.fetch = origFetch
+    globalThis.document = origDocument
+  }
 }
 
 console.log('--- 启动阶段重复注入（queue 模式）---')

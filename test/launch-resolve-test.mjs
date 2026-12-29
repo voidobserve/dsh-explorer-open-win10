@@ -89,6 +89,11 @@ try {
   assert.equal(multiFolders?.folder, work, '多个文件夹应当打开它们的公共父文件夹')
   assert.deepEqual(multiFolders?.files, [demo2, demo3], '多个文件夹都按引用处理')
 
+  // 单文件时 Explorer 可能同时展开 %1 和 %*，重复路径应只保留一次
+  const duplicateSingle = run([fileA, fileA])
+  assert.equal(duplicateSingle?.folder, demo, '重复参数仍按单文件父目录打开')
+  assert.deepEqual(duplicateSingle?.files, [fileA], '重复的选中项去重')
+
   const withOutside = run([fileA, outside])
   assert.equal(withOutside?.folder, demo)
   assert.deepEqual(withOutside?.files, [fileA], '工作区外的选中项应被丢弃')
@@ -97,7 +102,7 @@ try {
   assert.equal(missing, undefined, '不存在的目标不产生请求')
 
   console.log('PASS 单选文件夹 → 作为工作区，无引用')
-  console.log('PASS 单选文件 / 多选文件 / 多选含文件夹 / 多选文件夹 / 混入工作区外 / 不存在目标')
+  console.log('PASS 单选文件 / 多选文件 / 多选含文件夹 / 多选文件夹 / 重复参数去重 / 混入工作区外 / 不存在目标')
 } finally {
   rmSync(home, { recursive: true, force: true })
   rmSync(work, { recursive: true, force: true })

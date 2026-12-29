@@ -64,4 +64,38 @@ const ok = (condition, label) => {
   ok(calls.join(',') === 'install,remove,refresh', '安装失败后停用仍会清理菜单')
 }
 
+// 跨实例（HMR/重载）：旧实例的迟到清理不能删掉新实例刚安装的菜单
+{
+  const calls = []
+  let finishA
+  const a = createMenuLifecycle({
+    install: async () => {
+      calls.push('A-install-start')
+      await new Promise((resolve) => { finishA = resolve })
+      calls.push('A-install-done')
+    },
+    remove: async () => calls.push('A-remove'),
+    refresh: async () => calls.push('A-refresh'),
+    onError: (error) => { throw error },
+  })
+  const b = createMenuLifecycle({
+    install: async () => calls.push('B-install'),
+    remove: async () => calls.push('B-remove'),
+    refresh: async () => calls.push('B-refresh'),
+    onError: (error) => { throw error },
+  })
+  const startingA = a.start()
+  while (!finishA) await sleep(0)
+  const disposingA = a.dispose()
+  const startingB = b.start()
+  finishA()
+  await Promise.all([startingA, disposingA, startingB])
+  ok(calls.at(-1) === 'B-refresh', '新实例安装完成后才做最终刷新')
+  ok(calls.indexOf('B-install') > calls.indexOf('A-install-done'), '旧实例安装收尾后新实例才安装')
+  ok(calls.filter((name) => name === 'B-remove').length === 0, '旧实例的停用不会移除新实例的菜单')
+  const afterB = calls.slice()
+  await b.dispose()
+  ok(afterB.at(-1) === 'B-refresh' && calls.at(-1) === 'B-refresh' && calls.includes('B-remove'), '新实例正常停用时移除自己的菜单')
+}
+
 console.log('DONE')

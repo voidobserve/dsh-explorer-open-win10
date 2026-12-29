@@ -13,7 +13,9 @@ function Write-Head([string] $title) {
 }
 
 $dshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE '.dsh' }
-$runtimeDir = Join-Path $dshHome 'dsh-explorer-open'
+# The plugin runtime and launch.ps1 intentionally use %USERPROFILE%\.dsh\dsh-explorer-open
+# (upstream compatibility), independently of DSH_HOME. Profiles still live under DSH_HOME.
+$runtimeDir = Join-Path $env:USERPROFILE '.dsh\dsh-explorer-open'
 $regKeys = @(
   'HKCU\Software\Classes\Directory\Background\shell\OpenWithDsh',
   'HKCU\Software\Classes\Directory\shell\OpenWithDsh',

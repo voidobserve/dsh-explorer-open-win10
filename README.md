@@ -22,28 +22,29 @@
 
 补充规则：
 
-- 续接时排除已归档、空白和子代理（subagent）会话；按 `updatedAt` 取最新的一条。
-- 续接已有会话时，文件/文件夹引用通过 `whenDraftExists: 'append'` **追加到草稿**，不会覆盖还没发出去的内容；若选中的文件都在工作区之外则不带引用。
+- 续接时排除已归档、空白、子代理（subagent）和 side 会话；按 `updatedAt` 取最新的一条。
+- 续接已有会话时，引用按该会话的**当前工作目录**（DSH 的 workingDirectory 投影）计算，通过 `whenDraftExists: 'append'` **追加到草稿**，不会覆盖还没发出去的内容；若选中的文件都在工作区之外则不带引用。
 - 新建会话分支同样使用 `append`，避免覆盖已有草稿。
 - 文件夹引用写成 `@文件夹/`（结尾带 `/`），DSH 才会渲染成蓝色引用；含空格的路径使用 `@"..."`。
 - 工作区按完整路径复用；已有同路径工作区时不会重复创建。dsh 没开时会先启动它，请求排队等待页面连上。
-- 脚本/工作区操作失败会回退到「新建会话」或「打开工作区」，并在浏览器控制台打印 `[dsh-explorer-open-win10]` 前缀的日志。
+- 续接会等待会话的异步 `openState`：变为 `error` 时回退到新建会话；超过约 2 秒仍在加载时保留续接导航、跳过引用，避免重复建会话。`startSession` 的同步异常会回退到打开工作区，异步打开失败由 DSH 自身提示；日志带 `[dsh-explorer-open-win10]` 前缀。
 - 插件停用/卸载时移除自己写的三个经典右键注册表键（`Directory\Background`、`Directory`、`*` 下的 `OpenWithDsh`），不会动其他软件的菜单项。
 
 ## 兼容性
 
 - 目标平台：**Windows 10**（开发机：Education 22H2，build 19045）。不提供 Win11 新式简洁菜单。
 - DSH：**0.4.0-rc.1**（`package.json` 的 `engines.dsh` 为 `>=0.4.0-rc.1 <0.5.0-0`）。沿用上游的 `__ModuleLoader__`、`workspaces.create`、`uiWorkspace.openSession` / `startSession`、`sessions.list` / `refresh`、`conversation.input.requestDraftInitialization`、`webServer.register` 接口。
-- 打开工作区时续接最近一条非空会话；排除归档、空白和子代理会话。没有可续接会话时按上游规则交由 `startSession` 处理。
+- 打开工作区时续接最近一条非空会话；排除归档、空白、子代理和 side 会话。没有可续接会话时按上游规则交由 `startSession` 处理。
 - 首次从上游切换过来时，Windows Explorer 可能缓存旧的右键命令（菜单文字相同但点击无效）；**重启一次资源管理器**即可刷新。
 
 ### 验证记录（2026-12-29）
 
 - 环境：Windows 10 Education 22H2（build 19045）+ DSH 0.4.0-rc.1。
 - 安装：先移除上游 `@reed-io/dsh-explorer-open@0.1.10`，再将本目录作为本地 bundle 安装为 `dsh-explorer-open-win10@0.2.0`（`application: applied`）；`engines.dsh` 与 DSH 版本匹配。
-- 真实界面：Windows Explorer 文件夹空白处右键「通过 dsh 打开」成功，打开/续接到原有会话，没有 PowerShell 窗口或 UAC 提示。
-- 自动化：隔离环境 `npm test` 通过（76 项 PASS、0 FAIL），覆盖续接最近非空会话、跳过归档/空白/子代理、`sessions.refresh`、草稿 `append`、失败回退、菜单生命周期、原生启动器、`launch.ps1` 解析和 Host 路由/清理。
-- 未逐项做真实界面手测：文件/文件夹 `@引用` 与草稿追加由自动化测试覆盖；OneCommander 自身背景右键不传文件夹参数（见下）。
+- 真实界面（用户操作）：Windows Explorer 文件夹空白处右键「通过 dsh 打开」成功续接原有会话、响应快；单文件右键成功续接，草稿里出现该文件的 `@引用`；文件夹图标右键成功。均没有 PowerShell 窗口或 UAC 提示。对应 `launch.ps1` 记录与 `trace.log` 的 `ack stage=ok` 已核对（文件点击 10:45:20、文件夹图标 10:45:48）。
+- 自动化：隔离环境 `npm test` 通过（87 项 PASS、0 FAIL），覆盖续接最近非空会话、跳过归档/空白/子代理/side、`sessions.refresh`、当前工作目录投影、草稿 `append`、异步 `openState=error` 回退、窗口聚焦即时轮询、跨实例菜单生命周期、原生启动器、`launch.ps1` 解析、Host 的 request/ack 路由、1.5 秒去重与清理。
+- 响应速度：页面轮询 500ms、Host 扫描 200ms，并在窗口重新获得焦点/可见时立即轮询。真实点击后，从 PowerShell 执行 `launch.ps1` 到 `ack stage=ok` 约 0.8 秒（用户确认体感响应快）。DSH 页面在后台时 Chromium 会节流定时器；真实右键会把 DSH 窗口带到前台并触发即时轮询，而脚本直接启动器测试在页面失焦时可能出现几十秒延迟。
+- 仍在真实界面覆盖之外：多选文件/文件夹（含混合选择）仅有自动化测试覆盖；OneCommander 自身背景右键不传文件夹参数（见下）。
 
 ## 安装
 
@@ -62,15 +63,16 @@
   └─ dsh-launch.exe（GUI 子系统，无控制台窗口）
        └─ Windows PowerShell 5.1 -File launch.ps1 <选中项...>
             └─ ~/.dsh/dsh-explorer-open/pending.json { folder, files?, token, at }
-                 └─ Host 插件每 300ms 扫描 → 内存请求队列
-                      └─ 页面插件每 1s 轮询 GET /api/plugins/dsh-explorer-open/request
+                 └─ Host 插件每 200ms 扫描 → 内存请求队列
+                      └─ 页面插件每 500ms 轮询，并在窗口重新聚焦/可见时立即轮询
+                         GET /api/plugins/dsh-explorer-open/request
                            └─ workspaces.create({ path })
-                                ├─ 有可续接会话 → uiWorkspace.openSession(id)
-                                │                   └─ 有引用时追加到草稿
+                                ├─ 有可续接会话 → uiWorkspace.openSession(id) → 等待 openState=open
+                                │                   └─ 有引用时按当前工作目录追加到草稿
                                 └─ 否则 → uiWorkspace.startSession(workspaceId, { prompt?, whenDraftExists: 'append' })
 ```
 
-- 经典菜单命令在 `lib/registry.js` 中维护；`Directory` 与 `*` 写了 `MultiSelectModel=Player`，配合 `%*` 把多选一次传给启动器；`Directory\Background` 使用 `"%V\."`，末尾的 `\.` 避免盘符根目录的结尾反斜杠吞掉闭引号。`launcher/launcher.cpp` 会去掉这个 `\.` 后缀。
+- 经典菜单命令在 `lib/registry.js` 中维护；`Directory` 与 `*` 写了 `MultiSelectModel=Player`，命令为 `"%1" %*`：`%1` 负责被点中的那一项（本机 Windows 10 上单文件选中时 `%*` 不会展开），`%*` 补齐多选；`lib/launch.ps1` 会对重复参数去重。`Directory\Background` 使用 `"%V\."`，末尾的 `\.` 避免盘符根目录的结尾反斜杠吞掉闭引号。`launcher/launcher.cpp` 会去掉这个 `\.` 后缀。
 - 启动器 `native/dsh-launch.exe` 是预编译的 GUI 子系统程序，创建 PowerShell 时使用 `CREATE_NO_WINDOW`，不闪烁控制台；若修改了 `launcher/launcher.cpp`，需要 MinGW-w64 的 `g++.exe` 重新执行 `npm run build:launcher`（日常使用无需重编）。
 - 页面回报处理进度会写进 `~/.dsh/dsh-explorer-open/trace.log`（`poll served=...`、`ack stage=start|ok|fail`）；请求接口要求 `x-dsh-explorer-open: 1` 请求头，防止其他网页领走请求。
 - `dsh-launch.exe` 会先把 PowerShell 隐藏拉起，再写 `pending.json`；dsh 的可执行文件位置由 `config.json`（插件启用时写入）→ `DSH_EXPLORER_OPEN_EXE` → 常见安装路径依次查找。
@@ -90,11 +92,11 @@ reg delete 'HKCU\Software\Classes\__dsh_explorer_open_forktest' /f
 
 - **必须使用隔离的 `USERPROFILE` 和测试注册表根**；`test/host-test.mjs` 会按真实值写注册表和 `~/.dsh` 文件，未隔离会破坏正在使用中的右键菜单和待办请求。
 - 测试由 `test/menu-lifecycle-test.mjs`、`test/launcher-test.mjs`、`test/launch-resolve-test.mjs`、`test/client-test.mjs`、`test/host-test.mjs` 组成：
-  - 菜单生命周期（安装/停用竞态、错误处理）；
+  - 菜单生命周期（安装/停用竞态、错误处理、跨实例 HMR/重载接管时旧实例不会误删新菜单）；
   - 原生启动器的 GUI 子系统、无控制台、参数完整性；
   - `launch.ps1` 的工作区/引用解析；
-  - 客户端的新建、续接最近非空会话、跳过归档/空白/子代理、`sessions.refresh`、草稿追加、失败回退、加载器队列/HMR 规则；
-  - Host 的运行时复制、旧证书提醒清理、经典菜单注册表写入、待办扫描、禁用清理。
+  - 客户端的新建、续接最近非空会话、跳过归档/空白/子代理/side、`sessions.refresh`、当前工作目录与草稿追加、同步/异步失败回退、窗口聚焦即时轮询、加载器队列/HMR 规则；
+  - Host 的运行时复制、旧证书提醒清理、经典菜单注册表写入、待办扫描与去重、request/ack 路由、禁用清理；宿主测试还会拒绝不在临时目录的 `USERPROFILE` 或不在 `__dsh_explorer_open_*` 命名空间的测试注册表根。
 - `npm run build:launcher` 仅在修改 `launcher/launcher.cpp` 后需要（MinGW-w64 `g++.exe`）。
 
 ## 排查
@@ -103,11 +105,13 @@ reg delete 'HKCU\Software\Classes\__dsh_explorer_open_forktest' /f
    - 有 `poll served` / `ack stage=ok`：请求到达页面并处理成功；若界面仍无变化，检查资源管理器是否多开了旧窗口，或重启一次 Explorer。
    - 只有 `poll served` 没有后续 `ack`：页面插件未执行或卡住，刷新/重启 DSH。
    - 连 `poll served` 都没有：请求没有到宿主。检查 `%USERPROFILE%\.dsh\dsh-explorer-open\pending.json` 是否出现过，以及 Windows PowerShell 日志里是否执行了 `launch.ps1`（事件 ID 400/403 的 HostApplication 会带路径与参数）。
+   - 用脚本直接启动器测试时若 DSH 页面在后台，浏览器可能节流页面轮询（实测可延迟到分钟级）；真实右键会把窗口带到前台触发立即轮询。判断请求是否被调用，以 PowerShell 事件里 `launch.ps1` 的参数为准。
    - **升级/切换插件后菜单项文字没变但点击无反应**：Windows Explorer 进程会缓存旧右键命令；重启资源管理器（任务管理器 → Windows 资源管理器 → 重新启动）后生效。
 2. 检查注册表三个键是否指向当前运行目录里的 `dsh-launch.exe`：
    `HKCU\Software\Classes\Directory\Background\shell\OpenWithDsh`、`Directory\shell\OpenWithDsh`、`*\shell\OpenWithDsh`。
-3. OneCommander 等第三方文件管理器：它们自己的背景右键菜单在调用经典动词时可能**不传任何参数**（实测 OneCommander 3.108 只设置工作目录，甚至不是被点文件夹本身），因此启动器无法知道要打开哪个文件夹。可尝试 OneCommander 的 Windows 原生右键菜单入口（Shift + 右键，或在设置中把 “Use Windows Shell Context Menu as primary context menu” 打开）；若仍不行，请使用 Windows 资源管理器右键。
-4. 本 fork 不涉及证书/提权/MSIX；如果看到旧版留下的 `NEED-TRUST.txt` 或 `trust-cert.*`，可以忽略或删除，启动本插件时也会清理 `NEED-TRUST.txt` 和 `.trust-prompt`。
+3. OneCommander 等第三方文件管理器：它们自己的背景右键菜单在调用经典动词时可能**不传任何参数**（实测 OneCommander 3.108 只设置工作目录，甚至不是被点文件夹本身），因此启动器无法知道要打开哪个文件夹。即使重启 OneCommander 并把背景命令临时改成单独 `%V`，它仍然没反应（随后已恢复 fork 的 `%V\.` 命令）。可尝试 OneCommander 的 Windows 原生右键菜单入口（Shift + 右键，或在设置中把 “Use Windows Shell Context Menu as primary context menu” 打开）；若仍不行，请使用 Windows 资源管理器右键。
+4. **OneCommander 里所有外部菜单项（包括「通过 Code 打开」）同时失效**：先检查 OneCommander 是不是被其他程序（例如 Agent 的工具 shell）启动的。这类进程可能继承 `ELECTRON_RUN_AS_NODE=1`，使 OneCommander 启动的 VS Code、DSH 等 Electron 程序以 Node 模式运行而不开窗。请从托盘完全退出 OneCommander，再从开始菜单/任务栏手动重开；不要用带该环境变量的终端或 Agent 启动它。
+5. 本 fork 不涉及证书/提权/MSIX；如果看到旧版留下的 `NEED-TRUST.txt` 或 `trust-cert.*`，可以忽略或删除，启动本插件时也会清理 `NEED-TRUST.txt` 和 `.trust-prompt`。
 
 ## 已知限制
 
@@ -115,9 +119,10 @@ reg delete 'HKCU\Software\Classes\__dsh_explorer_open_forktest' /f
 - 以管理员身份运行的资源管理器不会显示用户级（HKCU）菜单项。
 - `*` 键会让菜单项出现在所有文件类型上（包括没有关联程序的类型）。
 - 从搜索结果等跨多个目录多选时，只有与第一个选中项同一父目录下的项会被引用，其余被忽略。
-- 引用写入依赖页面里的 conversation 输入服务；会话刚打开时 binding 若在约 2 秒内还没就绪，引用会被跳过（会话切换不受影响），属于尽力而为。
+- 引用写入依赖页面里的 conversation 输入服务和会话 `openState=open`；若打开超过约 2 秒仍在加载，会保留续接导航但跳过引用；会话异步打开失败（`openState=error`）会回退到新建会话。
 - 依赖 DSH 客户端内部服务（`sessions.list` 行字段、`workspaces.create`、`conversation.input` 等），DSH 升级后需要按 `AGENTS.md` 的核对清单回归。
 - 第三方文件管理器的支持取决于它如何调用 Windows Shell 动词；OneCommander 的主菜单背景右键目前不传参数。
+- 如果此前在同一台机器上使用过上游的 Win11 原生菜单，切换本 fork 不会自动卸载已安装的 `DshOpenWith.Local` MSIX 或移除机器级受信任的自签证书；本机没有这类残留，但迁移自 Win11 环境时建议手动检查。
 
 ## 许可与上游
 

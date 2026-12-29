@@ -24,14 +24,20 @@ function Normalize-Target([string]$value) {
 
 # Keep only existing selections, in the order they were passed in.
 $items = New-Object System.Collections.ArrayList
+$seen = @{}
 if ($null -ne $Targets) {
     foreach ($raw in $Targets) {
         $path = Normalize-Target $raw
         if (-not $path) { continue }
+        # `%1` and `%*` can both carry the first item; keep each target once.
+        $seenKey = $path.ToLowerInvariant()
+        if ($seen.ContainsKey($seenKey)) { continue }
         if ([System.IO.Directory]::Exists($path)) {
+            $seen[$seenKey] = $true
             [void]$items.Add([pscustomobject]@{ path = $path; isDir = $true })
         }
         elseif ([System.IO.File]::Exists($path)) {
+            $seen[$seenKey] = $true
             [void]$items.Add([pscustomobject]@{ path = $path; isDir = $false })
         }
     }

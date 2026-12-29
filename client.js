@@ -18,7 +18,9 @@
       // 自定义请求头：跨站页面无法在不触发预检的情况下带上它，
       // 可以挡住别的网页偷偷 GET 掉排队中的请求。
       const REQUEST_HEADER = 'x-dsh-explorer-open'
-      const POLL_MS = 1000
+      // 从资源管理器点击到页面领取请求的等待主要来自轮询间隔；500ms + Host 的 200ms 扫描
+      // 能把最坏等待压到 1 秒以内，本地 HTTP 轮询的开销可以忽略。
+      const POLL_MS = 500
 
       return {
         inject: ['uiWorkspace', 'sessions', 'workspaces'],
@@ -32,25 +34,23 @@
           function ack(stage, detail) {
             try {
               const url = `${ACK_URL}?stage=${encodeURIComponent(stage)}&detail=${encodeURIComponent(detail ?? '')}`
-              void fetch(url, { cache: 'no-store', headers: { [REQUEST_HEADER]: '1' } })
+              void fetch(url, { cache: 'no-store', headers: { [REQUEST_HEADER]: '1' } }).catch(() => {})
             } catch {
               // 忽略
             }
           }
 
           /**
-           * 打开工作区（已存在则复用），新建会话并把选中的文件/文件夹作为草稿引用。
-           * 用 uiWorkspace.startSession 而不是先 create 再 openSession：
-           * startSession 会在导航发布前（beforeOpen）初始化草稿，绑定一定已就绪，
-           * 不需要轮询 sessions.binding，也更贴合 DSH 0.3 的官方流程。
+           * 打开工作区（已存在则复用）：优先续接最近的非空会话；找不到、同步抛错或
+           * 异步打开失败（openState=error）时回退到上游的 startSession 流程新建/复用空白会话。
+           * 选中的文件/文件夹作为草稿 @引用。
            */
           async function handle(folder, files, folderSet) {
             // create 对同一路径是幂等的：有就返回已有的，没有才新建
             const workspace = await ctx.workspaces.create({ path: folder })
             const workspaceId = workspace.workspaceId
 
-            // 先找组内最近一条可续接的非空会话；任何异常都退回
-            // 上游的 startSession 流程，保证右键链路不会因补丁中断。
+            // 先找组内最近一条可续接的非空会话；任何异常都退回上游流程。
             let openable
             try {
               openable = await findOpenableSession(workspaceId)
@@ -59,21 +59,32 @@
               openable = undefined
             }
             if (openable !== undefined) {
-              const resumePrompt = buildPrompt(openable.cwd ?? workspace.path, files, folderSet)
+              let opened = { status: 'missing' }
               try {
                 ctx.uiWorkspace.openSession(openable.id)
+                opened = await waitForSessionOpen(openable.id)
               } catch (error) {
                 log(`续接会话失败，改为新建会话: ${folder}`, error)
-                openable = undefined
               }
-              if (openable !== undefined) {
+              if (opened.status === 'open') {
+                // 引用按会话“当前工作目录”而不是 header 里的原始 cwd 计算。
+                const cwd = workingDirectoryOf(opened.binding, openable.cwd ?? workspace.path)
+                const resumePrompt = buildPrompt(cwd, files, folderSet)
                 log(`已续接: ${folder} → 会话 ${openable.id}`)
                 if (resumePrompt !== undefined) await seedDraft(openable.id, resumePrompt.prompt)
                 return
               }
+              if (opened.status === 'pending') {
+                // 还在加载但尚未失败：保留续接导航，避免重复建会话；草稿引用跳过。
+                log(`续接会话仍在加载，跳过引用: ${folder} → 会话 ${openable.id}`)
+                return
+              }
+              log(`续接会话未能打开，改为新建会话: ${folder}`)
             }
 
-            const prepared = buildPrompt(workspace.path, files, folderSet)
+            // startSession 只会复用位于 Workspace 主目录的空白会话；引用基准取环境主目录
+            // （与 DSH mainFolder 一致），拿不到时退回 workspaces.create 返回的路径。
+            const prepared = buildPrompt(mainFolderOf(workspace), files, folderSet)
 
             try {
               if (prepared === undefined) {
@@ -90,6 +101,65 @@
               return
             }
             log(prepared === undefined ? `已打开: ${folder}` : `已打开: ${folder}，引用: ${prepared.label}`)
+          }
+
+          /**
+           * 等待会话异步打开结束：open → 可用；error → 失败；超时仍未出错 → 保留导航但不写引用；
+           * 连 binding 都没有（超时）→ 视为失败以便回退新建。openSession 返回 void，真正的打开
+           * 失败体现在 binding.session 的 openState 上，不能只靠 try/catch。
+           */
+          async function waitForSessionOpen(sessionId, timeoutMs = 2000) {
+            const deadline = Date.now() + timeoutMs
+            let sawBinding = false
+            while (true) {
+              let binding
+              try {
+                binding = ctx.sessions.binding?.(sessionId)
+              } catch {
+                binding = undefined
+              }
+              if (binding !== undefined) {
+                sawBinding = true
+                let openState
+                try {
+                  openState = binding.session?.getSnapshot?.().openState
+                } catch {
+                  openState = undefined
+                }
+                if (openState === 'open') return { status: 'open', binding }
+                if (openState === 'error') return { status: 'error', binding }
+              }
+              if (Date.now() >= deadline) return { status: sawBinding ? 'pending' : 'missing', binding }
+              await new Promise((resolve) => setTimeout(resolve, 50))
+            }
+          }
+
+          /** 会话的当前工作目录（优先已打开的 Session 投影），取不到时用预计算值兜底。 */
+          function workingDirectoryOf(binding, fallback) {
+            try {
+              const current = binding?.session?.workingDirectory?.()
+              if (typeof current === 'string' && current !== '') return current
+            } catch {
+              // 投影不可用时回退
+            }
+            return fallback
+          }
+
+          /** 与 DSH 新建/复用空白会话时采用的 Workspace 主目录保持一致。 */
+          function mainFolderOf(workspace) {
+            try {
+              const environments = ctx.workspaces.environments?.getSnapshot?.()
+              if (Array.isArray(environments)) {
+                const env = environments.find((row) => row && row.environmentId === workspace.defaultEnvironmentId)
+                const first = env && Array.isArray(env.resources)
+                  ? env.resources.find((item) => item && item.kind === 'dir' && typeof item.path === 'string' && item.path !== '')
+                  : undefined
+                if (first) return first.path
+              }
+            } catch {
+              // 无环境信息时退回 Workspace 路径
+            }
+            return workspace.path
           }
 
           /**
@@ -135,8 +205,8 @@
           /**
            * 工作区里最近一条可续接的非空会话。
            * 读取官方客户端快照：workspace 成员关系 + 会话行（updatedAt/blank/origin），
-           * 排除归档集合与子代理行。快照未就绪时先 refresh 一次；找不到或未就绪返回 undefined，
-           * 由调用方沿用上游的 startSession 流程。
+           * 排除归档集合、空白会话、子代理行和 side 会话（DSH 自身也不在工作区列表显示后两者）。
+           * 快照未就绪时先 refresh 一次；找不到或未就绪返回 undefined，由调用方沿用上游流程。
            */
           async function findOpenableSession(workspaceId) {
             const sessions = ctx.sessions
@@ -159,12 +229,14 @@
             for (const id of view.sessionIds ?? []) {
               if (archived.has(id)) continue
               const row = rows[id]
-              if (row === undefined || row.origin === 'subagent' || row.blank === true) continue
+              if (row === undefined || row.blank === true || row.origin === 'subagent' || row.origin === 'side') continue
               const at = typeof row.updatedAt === 'number' ? row.updatedAt : 0
               if (at > latestAt) {
                 latestAt = at
                 latestId = id
-                latestCwd = typeof row.cwd === 'string' && row.cwd !== '' ? row.cwd : undefined
+                const projected = row.projectionValues && row.projectionValues.workingDirectory
+                const fallback = typeof row.cwd === 'string' && row.cwd !== '' ? row.cwd : undefined
+                latestCwd = typeof projected === 'string' && projected !== '' ? projected : fallback
               }
             }
             return latestId === undefined ? undefined : { id: latestId, cwd: latestCwd }
@@ -254,10 +326,27 @@
             }
           }
 
+          // 窗口重新获得焦点/从后台回到前台时立即轮询一次：从资源管理器右键切回 dsh 时
+          // 不必等下一个轮询周期，响应更及时；后台定时器被节流时这一点尤其有用。
+          function wake() {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+            void tick()
+          }
+
           ctx.effect(() => {
             void tick()
             const timer = setInterval(() => void tick(), POLL_MS)
-            return () => clearInterval(timer)
+            const target = window
+            const doc = typeof document !== 'undefined' ? document : undefined
+            const onWindow = typeof target.addEventListener === 'function'
+            const onDocument = Boolean(doc && typeof doc.addEventListener === 'function')
+            if (onWindow) target.addEventListener('focus', wake)
+            if (onDocument) doc.addEventListener('visibilitychange', wake)
+            return () => {
+              clearInterval(timer)
+              if (onWindow && typeof target.removeEventListener === 'function') target.removeEventListener('focus', wake)
+              if (onDocument && typeof doc.removeEventListener === 'function') doc.removeEventListener('visibilitychange', wake)
+            }
           })
         },
       }
