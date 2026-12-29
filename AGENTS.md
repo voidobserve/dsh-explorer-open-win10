@@ -93,5 +93,8 @@ npm test
 ## 当前状态（实际进度）
 
 - 2026-12-29：已创建 `win10` 分支并完成上述代码/测试/文档修改；隔离环境 `npm test` 全部通过（76 项 PASS）。
-- **尚未完成**：把本 fork 安装进当前 DSH profile、停用/卸载上游插件、真实 Explorer 右键回归。完成情况由后续会话更新到这里。
+- 2026-12-29：已安装到当前 DSH：先用 `plugin_manager` 的 `remove_bundle` 移除上游 `@reed-io/dsh-explorer-open`，再 `install_bundle` 本目录；profile 依赖和 bundle 列表都只有 `dsh-explorer-open-win10@0.2.0`（本地 link），`application: applied`。三个经典菜单键指向 `%USERPROFILE%\.dsh\dsh-explorer-open\dsh-launch.exe`；`NEED-TRUST.txt`、`.trust-prompt` 已被启动清理；旧 `trace.log` 保留。
+- 2026-12-29 实机验证：直接启动器做受控测试，`trace.log` 出现新的 `poll served → ack stage=start → ack stage=ok`，且一个只有非空会话的工作区操作前后会话数 3→3（新建会话数 0），确认页面运行的是 fork 的新续接逻辑；随后用户在 Windows Explorer 空白处真实右键成功打开并续接原有会话，无 PowerShell 窗口、无 UAC。
+- 安装前的 profile 清单/锁文件、上游插件包、运行时目录和注册表键值备份在 `C:\Users\PC\Documents\deepseek-harness\default-workspace\.backups\explorer-open-fork-20261229`（含 `profile/`、`upstream-plugin/`、`runtime/`、`registry.txt`），用于回滚；不要在未确认时删除。
+- 仍存在的限制：文件/文件夹引用和续接草稿追加仅有自动化测试覆盖，未在真实界面逐项手测；OneCommander 背景右键仍不传文件夹参数（见上）；OneCommander 的 Shift+右键/原生菜单入口未验证；没有 npm 发布 / 远端推送，当前仅为本地 `win10` 分支。
 - `scripts/diagnose-windows.ps1` 已改为本 fork 的只读诊断（经典菜单键、运行时文件、PowerShell 启动记录、trace 尾部）。

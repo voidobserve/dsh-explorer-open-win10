@@ -37,6 +37,14 @@
 - 打开工作区时续接最近一条非空会话；排除归档、空白和子代理会话。没有可续接会话时按上游规则交由 `startSession` 处理。
 - 首次从上游切换过来时，Windows Explorer 可能缓存旧的右键命令（菜单文字相同但点击无效）；**重启一次资源管理器**即可刷新。
 
+### 验证记录（2026-12-29）
+
+- 环境：Windows 10 Education 22H2（build 19045）+ DSH 0.4.0-rc.1。
+- 安装：先移除上游 `@reed-io/dsh-explorer-open@0.1.10`，再将本目录作为本地 bundle 安装为 `dsh-explorer-open-win10@0.2.0`（`application: applied`）；`engines.dsh` 与 DSH 版本匹配。
+- 真实界面：Windows Explorer 文件夹空白处右键「通过 dsh 打开」成功，打开/续接到原有会话，没有 PowerShell 窗口或 UAC 提示。
+- 自动化：隔离环境 `npm test` 通过（76 项 PASS、0 FAIL），覆盖续接最近非空会话、跳过归档/空白/子代理、`sessions.refresh`、草稿 `append`、失败回退、菜单生命周期、原生启动器、`launch.ps1` 解析和 Host 路由/清理。
+- 未逐项做真实界面手测：文件/文件夹 `@引用` 与草稿追加由自动化测试覆盖；OneCommander 自身背景右键不传文件夹参数（见下）。
+
 ## 安装
 
 本仓库根目录就是 DSH 插件包。用 DSH 的插件页添加本地目录，或让 Agent 用 `plugin_manager` 的 `install_bundle`（target 指向仓库绝对路径）安装。
