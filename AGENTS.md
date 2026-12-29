@@ -87,7 +87,7 @@ npm test
   2. 没有 `poll served` 时，检查 Windows PowerShell 经典日志里 `launch.ps1` 的 HostApplication（ID 400/403）以及 `pending.json` 是否短暂出现。
   3. 若 `launch.ps1` 根本没被调用：很可能是 Explorer 缓存了旧的右键命令。重启资源管理器（用户同意后）或注销/重启后再试。**实测** 上游 0.1.10 升级后旧的 Explorer 进程会继续用旧命令；重启 Explorer 后 Explorer 空白处右键恢复（`ack stage=ok`）。
   4. 只有 `poll served` 没有 `ack`：页面里的客户端没跑或卡住，检查浏览器控制台、重启/刷新 DSH。
-- **OneCommander 3.108 限制**：在用户正常启动的干净实例里，它自己的背景右键菜单调用 `dsh-launch.exe` 时实测 argc=0，cwd 是目标的上一级或非目标；探针也确认环境里没有 `CURRENT_DIR`/`SELECTED_FILES` 等可用路径变量。把 Background 命令临时改为单独 `%V`（与 VS Code 相同）后 Clean 重启仍无反应；重启 OneCommander、校正工作目录均无效。因此 OneCommander 自己的这个菜单项在插件侧无法可靠获知目标；可尝试它的 Windows 原生右键菜单（Shift + 右键 / 设置中设为 Windows Shell 菜单），该入口未验证；否则请用 Windows 资源管理器。不要为此改回旧的全局注册表补丁方案。
+- **OneCommander 3.108 菜单（已恢复可用）**：用户最终确认真实右键「通过 Code 打开」和「通过 dsh 打开」均正常；`trace.log` 在 11:40:48 有一条文件夹请求的 `poll served → ack stage=ok`。早先 dsh 菜单失败时，10:08 对当时实例的探针显示 `dsh-launch.exe` 收到 argc=0；旧实例仍在使用缓存中的旧命令，后来完全退出重开（加载当前 `%V\.` 与 `"%1" %*` 命令）后恢复，**不是 OneCommander 的固有限制**。因此改经典菜单命令后，Explorer 和 OneCommander 都要重启；不要为此改回旧的全局注册表补丁方案。「通过 Code 打开」此前的失效来自该实例继承工具 shell 的 `ELECTRON_RUN_AS_NODE=1`，干净重启后恢复（见上一条）。
 - **不要**用 CUA/鼠标自动化硬点右键来验收；真实右键需要用户配合。模拟背景右键可以临时用日志探针替换 `dsh-launch.exe` 抓 `CommandLine`/cwd（测完立即还原原始 exe 并清理日志），最近一次排查就是这么定位的。
 - 上游的 `trace.log`、待办文件格式、请求头、`DSH_EXPLORER_OPEN_*` 环境变量都继续有效；本 fork 的日志前缀是 `[dsh-explorer-open-win10]`。
 
@@ -97,7 +97,8 @@ npm test
 - 已安装到当前 DSH（0.4.0-rc.1）：`dsh-explorer-open-win10@0.2.0` 为本地 link bundle，上游 `@reed-io/dsh-explorer-open` 已移除；请求/ACK 路由正常，运行时 `launch.ps1` 与仓库一致。`NEED-TRUST.txt`、`.trust-prompt` 已被启动清理；旧 `trace.log` 保留。
 - 注册表命令（HKCU）：`Directory\Background` 为 `"...\dsh-launch.exe" "%V\."`；`Directory` 与 `*` 为 `"...\dsh-launch.exe" "%1" %*`，`MultiSelectModel=Player`。Explorer 必须重启才会加载新命令。
 - 真实界面验证（用户操作）：Explorer 文件夹空白处成功续接且响应快；单文件右键成功续接、草稿出现 `@引用`；文件夹图标右键成功。无 PowerShell 窗口或 UAC。PowerShell 事件与 `trace.log` 对应记录：文件点击 10:45:20、文件夹图标 10:45:48，均 `ack stage=ok`；真实点击从 `launch.ps1` 启动到 `ack stage=ok` 约 0.8 秒。
-- 仍有限制/未验证：多选文件/文件夹（含混合选择）仅由自动化测试覆盖；OneCommander 主菜单背景右键不传参数，其 Windows 原生菜单入口未验证；没有 npm 发布 / 远端推送，当前仅为本地 `win10` 分支。
+- 真实界面验证补充：OneCommander 3.108 的右键「通过 dsh 打开」与「通过 Code 打开」均经用户确认可用（需完全退出重启实例以加载当前命令）；`trace.log` 11:40:48 有成功记录。
+- 仍有限制/未验证：多选文件/文件夹（含混合选择）仅由自动化测试覆盖；其他第三方文件管理器未验证；没有 npm 发布 / 远端推送，当前仅为本地 `win10` 分支。
 - 安装前备份在 `C:\Users\PC\Documents\deepseek-harness\default-workspace\.backups\explorer-open-fork-20261229`（含 `profile/`、`upstream-plugin/`、`runtime/`、`registry.txt`），用于回滚；不要在未确认时删除。
 - 审查后加固：排除 `side` 会话；续接等待 `openState` 并在异步 error 时回退；引用改用当前工作目录（含投影）；`mainFolder` 对齐 DSH 复用空白会话的主目录；ack fetch 加 `.catch`；菜单生命周期跨实例共享队列 + owner 防误删；host-test 隔离门禁、request/ack 双路由与 1.5 秒去重测试。菜单项曾因 Explorer 缓存旧 `%*` 命令而单文件点击无效，改为 `"%1" %*` + 去重并重启 Explorer 后修复。
 - `scripts/diagnose-windows.ps1` 已改为本 fork 的只读诊断（经典菜单键、运行时文件、PowerShell 启动记录、trace 尾部）；`test/host-test.mjs` 现对隔离环境有硬门禁。
