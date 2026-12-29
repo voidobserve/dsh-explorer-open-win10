@@ -62,6 +62,10 @@ const ok = (cond, label) => {
 }
 
 rmSync(DIR, { recursive: true, force: true })
+mkdirSync(DIR, { recursive: true })
+// 模拟从上游 Win11 版切过来时留下的证书提醒，插件启动后应清理干净。
+writeFileSync(join(DIR, 'NEED-TRUST.txt'), 'stale')
+writeFileSync(join(DIR, '.trust-prompt'), 'stale')
 apply(ctx)
 for (const run of effects) run()
 
@@ -87,6 +91,8 @@ for (const entry of ['Directory\\Background', 'Directory', '*']) {
   }
 }
 ok(existsSync(join(DIR, 'dsh.ico')), '菜单图标已复制到固定位置')
+ok(!existsSync(join(DIR, 'NEED-TRUST.txt')), '已清理上游留下的 NEED-TRUST.txt')
+ok(!existsSync(join(DIR, '.trust-prompt')), '已清理上游留下的 .trust-prompt')
 const config = existsSync(join(DIR, 'config.json')) ? JSON.parse(readFileSync(join(DIR, 'config.json'), 'utf8')) : {}
 ok(typeof config.exe === 'string' && config.exe.length > 0, `config.json 记下了 dsh 路径 (${config.exe})`)
 ok(registered !== undefined && registered.path === '/api/plugins/dsh-explorer-open/request', '已注册请求接口')

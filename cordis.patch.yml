@@ -1,4 +1,4 @@
 - insert:
-    - id: dsh-explorer-open
-      name: '@reed-io/dsh-explorer-open'
+    - id: dsh-explorer-open-win10
+      name: dsh-explorer-open-win10
       config: {}

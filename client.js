@@ -4,7 +4,11 @@
 ;(function () {
   // 这个 id 必须与 npm 包名完全一致：client-modules 加载完 chunk 后会按包名查找注册记录，
   // 对不上同样报 "loaded without registering ... via __ModuleLoader__.load"。
-  var ID = '@reed-io/dsh-explorer-open'
+  // ---------------------------------------------------------------------
+  // Win10 fork 内置行为：右键打开工程时，若该工作区已有可续接的非空会话，
+  // 打开最近一条并追加草稿引用；否则沿用上游的“复用空白/新建会话”流程。
+  // ---------------------------------------------------------------------
+  var ID = 'dsh-explorer-open-win10'
 
   var registration = {
     id: ID,
@@ -17,11 +21,11 @@
       const POLL_MS = 1000
 
       return {
-        inject: ['uiWorkspace', 'workspaces'],
+        inject: ['uiWorkspace', 'sessions', 'workspaces'],
         apply(ctx) {
           const log = (message, error) => {
-            if (error === undefined) console.info(`[dsh-explorer-open] ${message}`)
-            else console.warn(`[dsh-explorer-open] ${message}`, error)
+            if (error === undefined) console.info(`[dsh-explorer-open-win10] ${message}`)
+            else console.warn(`[dsh-explorer-open-win10] ${message}`, error)
           }
 
           /** 把处理进度回报给宿主（写 trace.log），失败不影响主流程。 */
@@ -44,6 +48,31 @@
             // create 对同一路径是幂等的：有就返回已有的，没有才新建
             const workspace = await ctx.workspaces.create({ path: folder })
             const workspaceId = workspace.workspaceId
+
+            // 先找组内最近一条可续接的非空会话；任何异常都退回
+            // 上游的 startSession 流程，保证右键链路不会因补丁中断。
+            let openable
+            try {
+              openable = await findOpenableSession(workspaceId)
+            } catch (error) {
+              log(`查找可续接会话失败，保持新建会话: ${folder}`, error)
+              openable = undefined
+            }
+            if (openable !== undefined) {
+              const resumePrompt = buildPrompt(openable.cwd ?? workspace.path, files, folderSet)
+              try {
+                ctx.uiWorkspace.openSession(openable.id)
+              } catch (error) {
+                log(`续接会话失败，改为新建会话: ${folder}`, error)
+                openable = undefined
+              }
+              if (openable !== undefined) {
+                log(`已续接: ${folder} → 会话 ${openable.id}`)
+                if (resumePrompt !== undefined) await seedDraft(openable.id, resumePrompt.prompt)
+                return
+              }
+            }
+
             const prepared = buildPrompt(workspace.path, files, folderSet)
 
             try {
@@ -52,7 +81,7 @@
               } else {
                 ctx.uiWorkspace.startSession(workspaceId, {
                   prompt: prepared.prompt,
-                  clearPreviousDraft: true,
+                  whenDraftExists: 'append',
                 })
               }
             } catch (error) {
@@ -101,6 +130,83 @@
               prompt: mentions.join(''),
               label: mentions.map((mention) => mention.trim()).join(' '),
             }
+          }
+
+          /**
+           * 工作区里最近一条可续接的非空会话。
+           * 读取官方客户端快照：workspace 成员关系 + 会话行（updatedAt/blank/origin），
+           * 排除归档集合与子代理行。快照未就绪时先 refresh 一次；找不到或未就绪返回 undefined，
+           * 由调用方沿用上游的 startSession 流程。
+           */
+          async function findOpenableSession(workspaceId) {
+            const sessions = ctx.sessions
+            if (sessions === undefined) return undefined
+            try {
+              if (sessions.list?.getSnapshot?.().phase !== 'ready') await sessions.refresh?.()
+            } catch {
+              // 刷新失败就用当前快照兜底
+            }
+            const sessionList = sessions.list?.getSnapshot?.()
+            if (sessionList?.phase !== 'ready') return undefined
+            const wsSnap = ctx.workspaces.list.getSnapshot()
+            const view = wsSnap.items?.find((item) => item.workspaceId === workspaceId)
+            if (view === undefined) return undefined
+            const archived = new Set(wsSnap.archivedSessionIds ?? [])
+            const rows = sessionList.byId ?? {}
+            let latestId
+            let latestCwd
+            let latestAt = Number.NEGATIVE_INFINITY
+            for (const id of view.sessionIds ?? []) {
+              if (archived.has(id)) continue
+              const row = rows[id]
+              if (row === undefined || row.origin === 'subagent' || row.blank === true) continue
+              const at = typeof row.updatedAt === 'number' ? row.updatedAt : 0
+              if (at > latestAt) {
+                latestAt = at
+                latestId = id
+                latestCwd = typeof row.cwd === 'string' && row.cwd !== '' ? row.cwd : undefined
+              }
+            }
+            return latestId === undefined ? undefined : { id: latestId, cwd: latestCwd }
+          }
+
+          /**
+           * 续接已有会话时，把选中的 @引用 追加进该会话草稿，
+           * 不覆盖那里还没发送的内容（whenDraftExists: 'append'）。会话刚打开时 binding
+           * 可能晚一步就绪，短暂重试；失败只记日志，不改变已成功的会话切换。
+           */
+          async function seedDraft(sessionId, prompt) {
+            let input
+            try {
+              input = ctx.get('conversation')?.input
+            } catch {
+              input = undefined
+            }
+            if (input?.requestDraftInitialization === undefined) {
+              log('当前界面不支持预置草稿，跳过引用')
+              return false
+            }
+            for (let attempt = 0; attempt < 20; attempt += 1) {
+              const binding = ctx.sessions.binding?.(sessionId)
+              if (binding !== undefined) {
+                try {
+                  const result = input.requestDraftInitialization(binding, {
+                    prompt,
+                    whenDraftExists: 'append',
+                  })
+                  if (result !== 'blocked') {
+                    log(`已在草稿中追加引用: ${prompt.trim()}`)
+                    return true
+                  }
+                } catch (error) {
+                  log('写入草稿失败', error)
+                  return false
+                }
+              }
+              await new Promise((resolve) => setTimeout(resolve, 100))
+            }
+            log('草稿未就绪，跳过引用')
+            return false
           }
 
           async function poll() {
@@ -176,4 +282,3 @@
     if (!String((error && error.message) || error).includes('duplicate factory registration')) throw error
   }
 })()
-

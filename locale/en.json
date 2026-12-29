@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Open with dsh",
-    "description": "Adds an \"Open with dsh\" entry to the Windows Explorer context menu that opens the folder in dsh and starts a new session."
+    "title": "Open with dsh (Win10)",
+    "description": "Adds an \"Open with dsh\" entry to the Windows 10 classic Explorer context menu. It opens the folder in dsh and resumes its most recent non-empty session, creating a new one if none can be resumed; selected files/folders become @ references."
   }
 }

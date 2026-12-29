@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "通过 dsh 打开",
-    "description": "在 Windows 资源管理器的右键菜单里加入“通过 dsh 打开”，一点就在 dsh 中打开对应文件夹并新建会话。"
+    "title": "通过 dsh 打开（Win10 版）",
+    "description": "Windows 10 经典右键菜单：在 dsh 中打开对应工作区并续接最近的非空会话；多个文件/文件夹会作为 @引用，没有可续接会话时新建。"
   }
 }
