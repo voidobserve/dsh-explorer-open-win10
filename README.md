@@ -2,14 +2,14 @@
 
 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）的 Windows 资源管理器右键插件：在文件夹空白处、文件夹图标或文件上右键 **「通过 dsh 打开」**，打开对应工作区并续接最近的非空会话；没有可续接会话时再新建会话。
 
-这是 [`@reed-io/dsh-explorer-open`](https://github.com/ame-code/dsh-explorer-open) **0.1.10 的 Windows 10 专用 fork**（MIT），针对这台 Win10 机器做了裁剪和修改：
+这是 [`@reed-io/dsh-explorer-open`](https://github.com/ame-code/dsh-explorer-open) **0.1.10 的 Windows 10 专用独立维护版**（MIT，保留上游署名与提交历史），针对 Windows 10 做了裁剪和修改：
 
 - 只保留 Windows 10 的**经典右键菜单**（`HKCU\Software\Classes\...`）。
 - **移除 Win11 专属部分**：不再安装 MSIX 原生菜单、不处理自签证书、不自动提权、不生成 `NEED-TRUST.txt`。启动时还会清理旧版留下的证书提醒文件。
 - **内置「续接最近会话」**：打开工作区时优先打开最近一条非空会话，而不是每次多出一条空会话；没有可续接会话时沿用上游的新建/复用空白会话流程。
 - 支持文件/文件夹作为草稿 `@引用`、多选、`@文件夹/` 引用，以及工作区不存在时自动创建。
 
-> 本仓库不是上游官方发布，也不是 npm 包；它是本地维护的 Win10 分支。上游的 Win11 原生菜单代码、发布工作流和历史交接笔记已移除（需要时可在 git 历史中查看）。
+> 本仓库是独立维护的 Win10 版本（GitHub 独立仓库，不是 Fork 关系）：<https://github.com/voidobserve/dsh-explorer-open-win10>。它不是上游官方发布，也不是 npm 包。上游的 Win11 原生菜单代码、发布工作流和历史交接笔记已移除（需要时可在 git 历史中查看）。
 
 ## 行为
 

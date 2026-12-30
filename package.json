@@ -2,8 +2,19 @@
   "name": "dsh-explorer-open-win10",
   "version": "0.2.0",
   "description": "Windows 10 资源管理器经典右键菜单「通过 dsh 打开」：打开对应工作区并续接最近的非空会话；没有可续接会话时新建会话。",
-  "author": "Windows 10 fork of @reed-io/dsh-explorer-open by ame-code",
+  "author": "voidobserve",
+  "contributors": [
+    "ame-code (upstream @reed-io/dsh-explorer-open)"
+  ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/voidobserve/dsh-explorer-open-win10.git"
+  },
+  "homepage": "https://github.com/voidobserve/dsh-explorer-open-win10#readme",
+  "bugs": {
+    "url": "https://github.com/voidobserve/dsh-explorer-open-win10/issues"
+  },
   "type": "module",
   "exports": {
     ".": "./index.js",

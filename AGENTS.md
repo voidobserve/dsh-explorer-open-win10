@@ -6,6 +6,8 @@
 
 `@reed-io/dsh-explorer-open@0.1.10` 的 **Windows 10 专用 fork**（MIT，保留上游署名）。本仓库就是 DSH 插件包：编辑器打开后执行 `plugin_manager` 的 `install_bundle`（target = 本目录绝对路径）即可安装为本地 bundle。
 
+GitHub 独立公开仓库：<https://github.com/voidobserve/dsh-explorer-open-win10>（`origin`，非 GitHub Fork 关系；上游 `ame-code/dsh-explorer-open` 作为 `upstream` 保留）。
+
 - 包名 / 插件实例 ID：`dsh-explorer-open-win10`
 - 当前版本：`0.2.0`
 - 分支：`win10`（上游基线 `eacda99`，即 0.1.10）
@@ -52,7 +54,7 @@
 - **安装方式**：用 DSH 插件页添加本地目录，或 `plugin_manager` 的 `install_bundle`（target 为仓库绝对路径）。不要手写 profile 的 `package.json`/`cordis.patch.yml`，也不要在 profile 目录跑 pnpm。若当前还装着上游 `@reed-io/dsh-explorer-open`，先停用/卸载它，避免两个插件同时维护同一组菜单/路由/运行时目录。
 - **不要杀 `explorer.exe`**，除非用户明确同意或明确要求你重启（他会知道会关闭文件夹窗口）。注册表命令变化后由 Shell 缓存引发的问题见「排障」。
 - 注释统一中文；每次改动先读文件；完成后跑 `git diff --check` 和相关测试；不要覆盖用户的未提交改动。
-- 本 fork 没有 npm 发布工作流，也不要自动发布/推送；需要发布时先和用户确认仓库名、包名和归属。
+- 本 fork 没有 npm 发布工作流。`origin` 是独立维护仓库，`upstream` 仅作上游参照；不要推送到 `upstream`。发布/打 tag 前先和用户确认。
 
 ## 测试
 
@@ -98,7 +100,8 @@ npm test
 - 注册表命令（HKCU）：`Directory\Background` 为 `"...\dsh-launch.exe" "%V\."`；`Directory` 与 `*` 为 `"...\dsh-launch.exe" "%1" %*`，`MultiSelectModel=Player`。Explorer 必须重启才会加载新命令。
 - 真实界面验证（用户操作）：Explorer 文件夹空白处成功续接且响应快；单文件右键成功续接、草稿出现 `@引用`；文件夹图标右键成功。无 PowerShell 窗口或 UAC。PowerShell 事件与 `trace.log` 对应记录：文件点击 10:45:20、文件夹图标 10:45:48，均 `ack stage=ok`；真实点击从 `launch.ps1` 启动到 `ack stage=ok` 约 0.8 秒。
 - 真实界面验证补充：OneCommander 3.108 的右键「通过 dsh 打开」与「通过 Code 打开」均经用户确认可用（需完全退出重启实例以加载当前命令）；`trace.log` 11:40:48 有成功记录。
-- 仍有限制/未验证：多选文件/文件夹（含混合选择）仅由自动化测试覆盖；其他第三方文件管理器未验证；没有 npm 发布 / 远端推送，当前仅为本地 `win10` 分支。
+- 仍有限制/未验证：多选文件/文件夹（含混合选择）仅由自动化测试覆盖；其他第三方文件管理器未验证；没有 npm 发布，未打 tag。
+- GitHub：已推送到独立仓库 <https://github.com/voidobserve/dsh-explorer-open-win10> 的 `win10` 分支（默认分支，非 GitHub fork）。
 - 安装前备份在 `C:\Users\PC\Documents\deepseek-harness\default-workspace\.backups\explorer-open-fork-20261229`（含 `profile/`、`upstream-plugin/`、`runtime/`、`registry.txt`），用于回滚；不要在未确认时删除。
 - 审查后加固：排除 `side` 会话；续接等待 `openState` 并在异步 error 时回退；引用改用当前工作目录（含投影）；`mainFolder` 对齐 DSH 复用空白会话的主目录；ack fetch 加 `.catch`；菜单生命周期跨实例共享队列 + owner 防误删；host-test 隔离门禁、request/ack 双路由与 1.5 秒去重测试。菜单项曾因 Explorer 缓存旧 `%*` 命令而单文件点击无效，改为 `"%1" %*` + 去重并重启 Explorer 后修复。
 - `scripts/diagnose-windows.ps1` 已改为本 fork 的只读诊断（经典菜单键、运行时文件、PowerShell 启动记录、trace 尾部）；`test/host-test.mjs` 现对隔离环境有硬门禁。
